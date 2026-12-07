@@ -139,7 +139,14 @@ const DEF={
   /* view */
   tab:'both', colorType:false, showCuts:false, showDims:true, showWalls:true, showCab:true, showLabels:true, wallCut:42
 };
-let S={...DEF,...(load('hall2-current')||{})};
+/* Saved settings are keyed to a schema version. Without this, state stored by an
+   earlier visit silently wins over changed defaults: the page looks unchanged in a
+   browser that has opened it before, while a fresh download looks correct. Bumping
+   SCHEMA retires the stale state instead of letting it mask the new defaults. */
+const SCHEMA=2;
+let S={...DEF};
+(function(){const v=load('hall2-current');
+  if(v&&v._v===SCHEMA){delete v._v;S={...DEF,...v}}})();
 
 function load(k){try{const v=localStorage.getItem(k);return v?JSON.parse(v):null}catch(e){return null}}
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
@@ -977,7 +984,7 @@ function update(){
   document.getElementById('planCard').style.display=S.tab==='3d'?'none':'';
   document.getElementById('viewCard').style.display=S.tab==='plan'?'none':'';
   if(S.tab!=='plan'){init3D();resize();build3D(M)}
-  save('hall2-current',S);
+  save('hall2-current',{...S,_v:SCHEMA});
 }
 /* scenarios */
 function scen(){return load('hall2-scenarios')||{}}
