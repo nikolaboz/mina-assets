@@ -125,14 +125,14 @@ const DEF={
   cellarW:30, closet2W:50, closet2Gap:10,
   treadsLower:3, midLand:50, treadsUpper:3, tread:6, riser:3, platDepth:36,
   /* flooring */
-  layout:'full', rowPhase:0, apexPhase:0, pointing:1, rows:2, runOffset:0,
+  layout:'full', rowPhase:29.5, apexPhase:-1.5, pointing:1, rows:2, runOffset:0,
   platFloor:'tile', platDir:'across', midFloor:'long', midDir:'across',
   /* cabinets */
   /* south-wall unit: furred wall + Novamobili Middle sliding wardrobe + fridge niche.
      Door widths/heights in cm straight from the catalogue; door = module + 4.8 cm. */
-  wdOn:true, wdDoorA:137.3, wdDoorB:137.3, wdModH:258, wdFur:3.43, wdHandle:43,
-  alt1475:false, kitReveal:1, soffit:true, floorUnder:true,
-  frOn:true, frW:29, frD:28, frGap:1, frPart:1.5,
+  wdOn:true, wdDoorA:152.3, wdDoorB:152.3, wdModH:258, wdFur:0, wdHandle:43,
+  alt1475:false, kitReveal:1, wdScribe:1, wdAnchor:'west', soffit:true, floorUnder:true,
+  frOn:false, frW:29, frD:28, frGap:1, frPart:1.5,
   /* planks */
   longN:72, longLen:55, longW:4.5, leftN:65, rightN:95, chevLen:24, chevW:3.625, angle:45, waste:7,
   minStagger:8, minPiece:8, seed:3, reuseChev:true, chevMin:4, kerf:0.125,
@@ -193,12 +193,24 @@ function geom(){
     const carcIn=(mA.mod+mB.mod)/CM;           /* carcass behind it   */
     const depth=62.4/CM, fur=+S.wdFur, total=depth+fur;
     const hgt=+S.wdModH/CM;
+    /* The run sits between the west external wall and the kitchen-door corner.
+       The doors cannot be cut, so the leftover wall is what absorbs the slack —
+       which end it lands at is a choice. With a fridge the run is forced east,
+       because the fridge niche owns the west end. */
     const kitL=L-+S.kitRight-+S.kitW, usable=kitL-+S.kitReveal;
-    const x1=usable, x0=x1-widthIn;
+    const west=S.frOn?(+S.frGap+ +S.frW+ +S.frPart):+S.wdScribe;
+    const avail=usable-west;
+    const anchor=S.frOn?'east':S.wdAnchor;
+    let x0;
+    if(anchor==='east')        x0=usable-widthIn;
+    else if(anchor==='center') x0=west+(avail-widthIn)/2;
+    else                       x0=west;
+    const x1=x0+widthIn;
     const yFace=yS-total, yFur=yS-fur;
     const frNeed=+S.frW+ +S.frGap+ +S.frPart;
-    wu={x0,x1,widthIn,carcIn,depth,fur,total,hgt,kitL,usable,yFace,yFur,
-        zoneW:x0, frNeed, fits:x0>=frNeed-1e-6,
+    wu={x0,x1,widthIn,carcIn,depth,fur,total,hgt,kitL,usable,yFace,yFur,west,avail,anchor,
+        gapW:avail-widthIn, gapA:[west,x0], gapB:[x1,usable],
+        zoneW:x0, frNeed, fits:widthIn<=avail+1e-6,
         cols:sp(mA).concat(sp(mB)).map(c=>c/CM),
         doorJoint:x0+dA/CM,
         fr:S.frOn?[+S.frGap,yS-+S.frD,+S.frGap+ +S.frW,yS]:null,
@@ -207,10 +219,9 @@ function geom(){
   /* floor exclusions: built walls are never floored; the wardrobe footprint is a choice */
   const holes=[];
   if(wu){
-    if(S.floorUnder){
-      holes.push([wu.x0,wu.yFur,wu.x1,yS]);
-      if(wu.x0>0.05)holes.push([0,wu.yFace,wu.x0,yS]);
-    }else holes.push([0,wu.yFace,wu.x1,yS]);
+    if(wu.fur>0.01)holes.push([wu.x0,wu.yFur,wu.x1,yS]);        /* furring is built wall */
+    if(!S.floorUnder)holes.push([wu.x0,wu.yFace,wu.x1,yS]);      /* wardrobe footprint */
+    if(wu.fr)holes.push([0,wu.yFace,wu.part[2],yS]);             /* fridge niche + partition */
   }
 
   /* stairs run north (−y) from the landing */
@@ -430,8 +441,8 @@ function drawPlan(M){
   /* south-wall unit: furring, wardrobe with columns, fridge niche */
   const U=G.wu;
   if(U&&S.showCab){
-    /* furring wall behind the wardrobe */
-    g+=`<rect x="${U.x0}" y="${U.yFur}" width="${U.widthIn}" height="${U.fur}" fill="url(#hatch)" style="stroke:var(--cab)" stroke-width=".5"/>`;
+    /* furring wall behind the wardrobe, only when one is being built */
+    if(U.fur>0.01)g+=`<rect x="${U.x0}" y="${U.yFur}" width="${U.widthIn}" height="${U.fur}" fill="url(#hatch)" style="stroke:var(--cab)" stroke-width=".5"/>`;
     /* wardrobe carcass */
     g+=`<rect x="${U.x0}" y="${U.yFace}" width="${U.widthIn}" height="${U.depth}" style="fill:var(--panel);stroke:var(--cab)" stroke-width=".7" opacity="${S.floorUnder?.9:.95}"/>`;
     /* column dividers */
@@ -454,9 +465,17 @@ function drawPlan(M){
       const[pa,pb,pc,pe]=U.part;
       g+=`<rect x="${pa}" y="${pb}" width="${pc-pa}" height="${pe-pb}" style="fill:var(--wall)"/>`;
     }
-    /* the fridge zone dimension — the piece that absorbs the slack */
-    g+=`<line x1="0" y1="${U.yFace-7}" x2="${U.x0}" y2="${U.yFace-7}" style="stroke:var(--accent)" stroke-width=".4"/>`;
-    g+=`<text x="${U.x0+4}" y="${U.yFace-9}" text-anchor="start" font-size="4.4" style="fill:${U.fits?'var(--accent)':'var(--bad)'}">fridge zone ${f1(U.zoneW)}" · needs ${f1(U.frNeed)}"</text>`;
+    /* the leftover wall — the piece that absorbs the slack, since doors can't be cut */
+    if(U.fr){
+      g+=`<line x1="0" y1="${U.yFace-7}" x2="${U.x0}" y2="${U.yFace-7}" style="stroke:var(--accent)" stroke-width=".4"/>`;
+      g+=`<text x="${U.x0+4}" y="${U.yFace-9}" text-anchor="start" font-size="4.4" style="fill:${U.fits?'var(--accent)':'var(--bad)'}">fridge zone ${f1(U.zoneW)}" · needs ${f1(U.frNeed)}"</text>`;
+    }else{
+      for(const gp of [U.gapA,U.gapB]){
+        if(gp[1]-gp[0]<1.5)continue;
+        g+=`<line x1="${gp[0]}" y1="${U.yFace-7}" x2="${gp[1]}" y2="${U.yFace-7}" style="stroke:var(--accent)" stroke-width=".4"/>`;
+        g+=`<text x="${(gp[0]+gp[1])/2}" y="${U.yFace-9}" text-anchor="middle" font-size="4.4" style="fill:var(--accent)">${f1(gp[1]-gp[0])}" open</text>`;
+      }
+    }
     /* flush front plane */
     g+=`<line x1="0" y1="${U.yFace}" x2="${U.x1}" y2="${U.yFace}" style="stroke:var(--accent)" stroke-width=".5" stroke-dasharray="4 2"/>`;
   }
@@ -671,8 +690,8 @@ function build3D(M){
   const U=G.wu;
   if(U&&S.showCab){
     const H=U.hgt, face=U.yFace;
-    /* furring wall, then carcass, then the two sliding doors on the front plane */
-    box(root,U.widthIn,U.fur,H,U.x0,U.yFur,0,mat(0xeeeae4));
+    /* furring wall (only if built), then carcass, then the sliding doors */
+    if(U.fur>0.01)box(root,U.widthIn,U.fur,H,U.x0,U.yFur,0,mat(0xeeeae4));
     box(root,U.widthIn,U.depth,H,U.x0,face,0,mat(0xdfdad2));
     const dA=+S.wdDoorA/2.54, dB=+S.wdDoorB/2.54, dh=+S.wdModH/2.54-2.2/2.54;
     const hc=+S.wdHandle, hT=1.4;                    /* handle groove */
@@ -697,7 +716,8 @@ function build3D(M){
     if(S.soffit){
       const cut=Math.min(+S.ceilH,+S.wallCut||+S.ceilH);
       const z0=U.hgt, z1=Math.min(+S.ceilH,cut);
-      if(z1>z0+0.05)box(root,U.x1,U.total,z1-z0,0,face,z0,wallMat(0xf0ece6));
+      const sx0=U.fr?0:U.x0;
+      if(z1>z0+0.05)box(root,U.x1-sx0,U.total,z1-z0,sx0,face,z0,wallMat(0xf0ece6));
     }
   }
   /* orientation labels — quickest way to confirm the model reads the right way round */
@@ -731,17 +751,9 @@ function panels(M){
   }
   document.getElementById('ledger').innerHTML=h;
 
-  const pairsShort=Math.max(short.find(s=>s.k==='left')?.n||0,short.find(s=>s.k==='right')?.n||0);
-  let v;
-  if(short.length){
-    const parts=short.map(s=>`${s.n} ${s.k==='long'?'long':s.k}`).join(', ');
-    v=`<b class="bad">Short by ${parts}.</b> `+
-      (pairsShort?`To do this layout you'd need about <b>${pairsShort} more matched pairs</b> — ${pairsShort} left plus ${pairsShort} right, ${2*pairsShort} planks, roughly ${f1(2*pairsShort*S.chevLen*S.chevW/144)} sq ft of chevron. `:'')+
-      `Options: leave the cabinet footprint unfloored, switch to a runner, or buy more.`;
-  }else{
-    v=`<b class="ok">This layout fits what you have.</b> Spare after allowance is shown above.`;
-  }
-  document.getElementById('verdict').innerHTML=v;
+  /* The Spare column already states the shortfall per plank type, so the verdict
+     box carries only the wall-unit dimensions appended below. */
+  document.getElementById('verdict').innerHTML='';
 
   const chevAreaUsed=chevArea, longArea=lg.planks.reduce((a,p)=>a+(p.rect[2]-p.rect[0])*(p.rect[3]-p.rect[1]),0);
   const platArea=rArea(G.plat.r);
@@ -775,7 +787,8 @@ function panels(M){
     G.wu?['Carcass / columns',`${f1(G.wu.carcIn)}" · ${G.wu.cols.map(c=>f1(c)+'"').join(' + ')}`]:null,
     G.wu?['Height / gap to ceiling',`${f1(G.wu.hgt)}" · ${f1(+S.ceilH-G.wu.hgt)}" above`]:null,
     G.wu?['Front plane / passage',`${f1(G.wu.total)}" deep · ${f1(G.yS-G.wu.total)}" clear`]:null,
-    G.wu?['Fridge zone',`${f1(G.wu.zoneW)}" available · ${f1(G.wu.frNeed)}" needed`]:null,
+    G.wu?['Wall available',`${f1(G.wu.avail)}" between far wall and kitchen corner`]:null,
+    G.wu?[S.frOn?'Fridge zone':'Open wall left',S.frOn?`${f1(G.wu.zoneW)}" available · ${f1(G.wu.frNeed)}" needed`:`${f1(G.wu.gapW)}"`]:null,
     ['Baseboard (approx.)',`${f1((perim-openings)/12)} LF`],
     ['Wall area @ ${h}'.replace('${h}',f1(S.ceilH/12)+' ft'),`${sqft((perim-openings)*+S.ceilH)}`],
     ['Material on hand',`${sqft(+S.longN*S.longLen*S.longW+(+S.leftN+ +S.rightN)*S.chevLen*S.chevW)}`]
@@ -791,15 +804,17 @@ function panels(M){
   const U2=G.wu;
   if(U2){
     const slack=U2.zoneW-U2.frNeed;
-    document.getElementById('verdict').innerHTML+=
-      `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line)">`+
-      (slack< -0.01
-        ? `<b class="bad">Wardrobe and fridge don't both fit.</b> The fridge zone is ${f1(U2.zoneW)}" but needs ${f1(U2.frNeed)}" — short by ${f1(-slack)}". The doors can't be trimmed, so drop a door size or narrow the surround.`
-        : slack<2
-        ? `<b class="warn">Fits with ${f1(slack)}" to spare.</b> That is no margin on a door that cannot be cut to size — confirm the fridge's case width and side clearance before ordering.`
-        : `<b class="ok">Fits with ${f1(slack)}" to spare</b> in the fridge zone, which absorbs the slack as filler.`)+
-      ` Install needs ${f1(4/2.54)}" extra width, so build the partition after the wardrobe is set.</div>`;
+    document.getElementById('verdict').innerHTML = S.frOn
+      ? `<b>Wall run.</b> Wardrobe ${f1(U2.widthIn)}" + fridge zone ${f1(U2.zoneW)}" `+
+        `in ${f1(U2.usable)}" of wall. The fridge needs ${f1(U2.frNeed)}", leaving `+
+        `<b>${f1(slack)}"</b> of filler. Install takes ${f1(4/2.54)}" extra width, so set the wardrobe before building the partition.`
+      : `<b>Wall run.</b> ${f1(+S.wdDoorA)} + ${f1(+S.wdDoorB)} cm of Middle door = <b>${f1(U2.widthIn)}"</b> of face `+
+        `with ${U2.cols.length} columns, in ${f1(U2.avail)}" of wall — <b>${f1(U2.gapW)}"</b> left open. `+
+        `Doors cannot be cut to size, so that leftover is the only adjustment. `+
+        `Install takes ${f1(4/2.54)}" extra width and ${f1(6/2.54)}" extra height.`;
   }
+  const vd=document.getElementById('verdict');
+  vd.style.display=vd.innerHTML.trim()?'':'none';
   document.getElementById('assum').innerHTML=
     `Assumed from your drawing: stair flight of ${Math.round(S.treadsLower)} treads, a ${f1(S.midLand)}" mid-landing, then ${Math.round(S.treadsUpper)} treads — ${G.risers} risers at ${f1(S.riser)}" for ${f1(G.totalRise/12)} ft of rise. Correct the riser count and height in the Stairs section if that's off; nothing else in the model depends on it.`;
 }
@@ -828,6 +843,9 @@ const SECTIONS=[
   {k:'wdModH',l:'Module height (cm)',type:'select',num:true,show:()=>S.wdOn,
    opts:[[258,'258 — tallest'],[242,'242'],[226,'226']]},
   {k:'alt1475',l:'Split 147.5 modules as 87.5 + 57.5',type:'check',show:()=>S.wdOn},
+  {k:'wdAnchor',l:'Push the run toward',type:'select',show:()=>S.wdOn&&!S.frOn,
+   opts:[['west','The far (external) wall'],['east','The kitchen-door corner'],['center','Centered, filler both ends']]},
+  {k:'wdScribe',l:'Scribe filler at the far wall',type:'range',min:0,max:6,step:.25,unit:'"',show:()=>S.wdOn},
   {k:'wdFur',l:'Fur out the wall behind it',type:'range',min:0,max:8,step:.01,unit:'"',show:()=>S.wdOn},
   {k:'wdHandle',l:'Handle height',type:'range',min:30,max:60,step:.5,unit:'"',show:()=>S.wdOn},
   {k:'kitReveal',l:'Gap to kitchen door casing',type:'range',min:0,max:18,step:.5,unit:'"',show:()=>S.wdOn},
